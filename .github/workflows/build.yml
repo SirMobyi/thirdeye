@@ -46,6 +46,7 @@ jobs:
           bash pkg/ThirdEye/install.sh
           test -z "$(xattr -lr ~/Library/Audio/Plug-Ins/VST3/ThirdEye.vst3 | grep quarantine)"
       - uses: actions/upload-artifact@v4
+        continue-on-error: true   # a storage hiccup is not a failed test
         if: always()
         with:
           name: thirdeye-${{ matrix.os }}
