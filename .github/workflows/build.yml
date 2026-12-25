@@ -1,0 +1,60 @@
+name: build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15-intel, macos-26-intel, macos-26]   # two Intel, one Apple silicon
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: ./build-mac.sh
+      - name: Audio check
+        run: |
+          python3 -m venv venv && ./venv/bin/pip -q install numpy
+          clang++ -std=c++17 -O2 -w -DRELEASE=1 -Ibuild/vst3sdk tests/host.cpp -o build/host
+          ./venv/bin/python tests/check_audio.py build/host build/ThirdEye.vst3/Contents/MacOS/ThirdEye
+      - name: Window check
+        run: |
+          clang++ -std=c++17 -fobjc-arc -w -DRELEASE=1 -Ibuild/vst3sdk tests/check_window.mm -framework Cocoa -framework WebKit -o build/check_window
+          ./build/check_window build/ThirdEye.vst3
+      - name: Steinberg validator
+        if: matrix.os == 'macos-15-intel'   # slow to build, once is enough
+        run: |
+          git clone -q --depth 1 --recurse-submodules --shallow-submodules https://github.com/steinbergmedia/vst3sdk.git /tmp/sdk
+          cmake -S /tmp/sdk -B /tmp/sdk/b -G Xcode -DSMTG_ENABLE_VST3_PLUGIN_EXAMPLES=OFF -DSMTG_ENABLE_VST3_HOSTING_EXAMPLES=OFF -DSMTG_ENABLE_VSTGUI_SUPPORT=OFF >/dev/null
+          cmake --build /tmp/sdk/b --config Release --target validator -- -quiet
+          "$(find /tmp/sdk/b -name validator -type f -perm +111 | head -1)" build/ThirdEye.vst3 | tail -4 | tee build/validator.txt
+          grep -q " 0 tests failed" build/validator.txt
+      - name: Install script
+        run: |
+          mkdir -p pkg/ThirdEye && cp -R build/ThirdEye.vst3 install.sh README.md THIRD-PARTY.md pkg/ThirdEye/
+          (cd pkg && ditto -c -k --keepParent ThirdEye ThirdEye-VST3-macOS.zip)
+          xattr -w com.apple.quarantine "0081;00000000;Safari;" pkg/ThirdEye/ThirdEye.vst3
+          bash pkg/ThirdEye/install.sh
+          test -z "$(xattr -lr ~/Library/Audio/Plug-Ins/VST3/ThirdEye.vst3 | grep quarantine)"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thirdeye-${{ matrix.os }}
+          path: |
+            pkg/*.zip
+            build/window-*.png
+            build/validator.txt
+      - name: Release
+        if: startsWith(github.ref, 'refs/tags/') && matrix.os == 'macos-15-intel'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" pkg/ThirdEye-VST3-macOS.zip docs/demo.mp3 --title "ThirdEye $GITHUB_REF_NAME" --notes-file docs/release-notes.md
