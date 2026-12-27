@@ -2,9 +2,9 @@
 
 Third Eye is a psytrance and acid bass plugin with 13 kicks for Ableton Live and other VST3 hosts on macOS. Write a bassline on its 16-step pattern, then drag the bassline and kick into your set. It works without a login or internet connection.
 
-<a href="docs/demo.mp4"><img src="docs/demo-cover.jpg" width="300" alt="Watch Third Eye build a beat"></a>
+<a href="https://cdn.jsdelivr.net/gh/SirMobyi/thirdeye@main/docs/demo.mp4"><img src="docs/demo-preview.webp" width="300" alt="Watch Third Eye build a beat"></a>
 
-**[Watch the demo (30 seconds, with sound)](docs/demo.mp4)**: pick a kick, paint a bassline, open the filter, then drag both into Live. The demo is an animation; the kick, bass and lead you hear come from the plugin.
+**[Watch the demo with sound (30 seconds)](https://cdn.jsdelivr.net/gh/SirMobyi/thirdeye@main/docs/demo.mp4)**: pick a kick, paint a bassline, open the filter, then drag both into Live. The demo is an animation; the kick, bass and lead you hear come from the plugin.
 
 **[Download for macOS](download/ThirdEye-VST3-macOS.zip)** (version 1.2.0)
 
