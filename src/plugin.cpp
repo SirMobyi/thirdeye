@@ -1,4 +1,4 @@
-// Third Eye VST3: one object acts as processor and controller. No network, no accounts, no files written.
+// Third Eye VST3: one object acts as processor and controller. No network, no accounts. The only files it writes are the ones you drag out, in the temporary folder.
 #include "pluginterfaces/base/funknown.h"
 #include "pluginterfaces/base/ipluginbase.h"
 #include "pluginterfaces/base/ibstream.h"
@@ -14,6 +14,11 @@
 #include <stdlib.h>
 #include "engine.h"
 #include "gui.h"
+#include "export.h"
+#ifdef __APPLE__
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 using namespace Steinberg;using namespace Steinberg::Vst;
 #define SAME(a,b) FUnknownPrivate::iidEqual(a,b##_iid)
 static const TUID CID=INLINE_UID(0x37B1E0A4,0x5D2C4E8B,0xA16F92C3,0x3E7E0E7E);
@@ -46,7 +51,7 @@ public:
  tresult PLUGIN_API canResize()override{return kResultFalse;}
  tresult PLUGIN_API checkSizeConstraint(ViewRect*r)override{if(!r)return kInvalidArgument;r->right=r->left+GUI_W;r->bottom=r->top+GUI_H;return kResultOk;}
  static void cb(void*self,const char*m){((View*)self)->msg(m);}
- void msg(const char*m);void silence();
+ void msg(const char*m);void silence();void carry(char what);
 };
 class Plug:public IComponent,public IAudioProcessor,public IEditController,public IMidiMapping,public IProcessContextRequirements{
  std::atomic<int32> rc{1};IComponentHandler*h=nullptr;
@@ -108,8 +113,8 @@ public:
  tresult PLUGIN_API getParameterInfo(int32 i,ParameterInfo&o)override{if(i<0||i>=P_COUNT)return kInvalidArgument;memset(&o,0,sizeof o);o.id=i;u16(o.title,PI[i].name);u16(o.shortTitle,PI[i].name);u16(o.units,PI[i].unit);o.stepCount=PI[i].steps;o.defaultNormalizedValue=PI[i].def;o.unitId=0;
   o.flags=PI[i].hidden?(int32)ParameterInfo::kIsHidden:(int32)ParameterInfo::kCanAutomate;return kResultOk;}
  tresult PLUGIN_API getParamStringByValue(ParamID i,ParamValue v,String128 s)override{if(i>=P_COUNT)return kInvalidArgument;char b[64];double x=a01(v);static const char*SA[]={"C","C#","D","D#","E","F","F#","G","G#","A","A#","B"};
-  if(i>=P_ST0){int c=(int)(x*STEPN+.5);snprintf(b,64,"%s%s%s %+d",c&1?"On":"Off",c&2?" accent":"",c&4?" slide":"",(c>>3)-12);}
-  else if(i==P_SCALE)snprintf(b,64,"%s",SCALE_NAME[(int)(x*(NSCALE-1)+.5)]);else if(i==P_ROOT)snprintf(b,64,"%s",SA[(int)(x*11+.5)]);
+  if(P_STEP(i)){int c=(int)(x*STEPN+.5);snprintf(b,64,"%s%s%s %+d",c&1?"On":"Off",c&2?" accent":"",c&4?" slide":"",(c>>3)-12);}
+  else if(i==P_SCALE)snprintf(b,64,"%s",SCALE_NAME[(int)(x*(NSCALE-1)+.5)]);else if(i==P_KSTY)snprintf(b,64,"%s",KICK[(int)(x*(NKICK-1)+.5)].name);else if(i==P_ROOT)snprintf(b,64,"%s",SA[(int)(x*11+.5)]);
   else if(PI[i].steps)snprintf(b,64,"%s",i==P_TYPE?(x>.5?"Acid":"Psy"):i==P_MODE?(x>.5?"Keys":"Pattern"):i==P_LABELS?(x>.5?"Sargam":"C D E"):(x>.5?"On":"Off"));
   else if(i==P_CUT)snprintf(b,64,"%.0f",pow(2,5.32+8*x));else if(i==P_DECAY)snprintf(b,64,"%.0f",12+750*x*x);else if(i==P_GLIDE)snprintf(b,64,"%.0f",2+140*x*x);else if(i==P_LEN)snprintf(b,64,"%.0f",12+100*x);
   else if(i==P_VOL){if(x<.002)snprintf(b,64,"-inf");else snprintf(b,64,"%.1f",-45+48*x*(2-x));}else snprintf(b,64,"%.0f",x*100);u16(s,b);return kResultOk;}
@@ -128,10 +133,26 @@ public:
 View::View(Plug*p):pl(p){pl->addRef();}
 View::~View(){if(gui)gui_close(gui);pl->release();}
 void View::silence(){if(pl->E.p[P_PLAY]>.5f)pl->edit(P_PLAY,0);if(pl->uiNote>=0){pl->push(pl->uiNote,0);pl->uiNote=-1;}}
+// writes the file and arms the panel, so the next mouse move starts a normal macOS file drag. The file stays: Live reads it after the drop has ended.
+void View::carry(char what){
+#ifdef __APPLE__
+ char d[700],f[1000];size_t n=confstr(_CS_DARWIN_USER_TEMP_DIR,d,600);if(!n||n>600)return;strcat(d,"ThirdEye");mkdir(d,0700);
+ static const char*NN[]={"C","Csharp","D","Dsharp","E","F","Fsharp","G","Gsharp","A","Asharp","B"};Engine&E=pl->E;int b=E.baseOut;if(b<0)b=E.root();bool ok=false;
+ if(what=='m'){int c[16];for(int i=0;i<16;i++)c[i]=E.code(i);MidiNote v[16];int k=pattern_notes(c,b,E.p[P_LEN],v);snprintf(f,sizeof f,"%s/Third Eye bass %s.mid",d,NN[b%12]);unlink(f);ok=k&&write_midi(f,"Third Eye bass",v,k);}
+ else if(what=='k'){enum{SR=48000,N=SR*8/5};float*x=(float*)calloc(N,sizeof(float));if(!x)return;int s=(int)(E.p[P_KSTY]*(NKICK-1)+.5f),e=0;float hz=Engine::kickHz(b);
+  if(s){KickVoice v;v.hit(s);for(int i=0;i<N;i++)x[i]=v.run(SR,hz,15/E.tempo)*.9f;}else{float ph=0;for(int i=0;i<N;i++){float t=i/(float)SR;ph+=(hz+230*expf(-t/.028f)+1500*expf(-t/.004f))/SR;x[i]=sinf(TAU*ph)*expf(-t/.062f)*.9f;}}
+  for(int i=0;i<N;i++)if(fabsf(x[i])>.0005f)e=i;e=e+480<N?e+480:N;for(int i=0;i<480&&e-1-i>=0;i++)x[e-1-i]*=i/480.f;
+  snprintf(f,sizeof f,"%s/Third Eye kick %s %s.wav",d,KICK[s].name,NN[b%12]);unlink(f);ok=write_wav(f,x,e,SR);free(x);}
+ if(gui)gui_arm(gui,ok?f:nullptr);
+#else
+ (void)what;
+#endif
+}
 void View::msg(const char*m){int i=0,v=0;float f=0;
  switch(m[0]){
  case'p':{char b[1800];int n=snprintf(b,sizeof b,"S([");for(int k=0;k<P_COUNT;k++)n+=snprintf(b+n,sizeof b-n,"%s%d.%05d",k?",":"",(int)pl->E.p[k].load(),(int)((pl->E.p[k].load()-(int)pl->E.p[k].load())*100000+.5f)%100000);
   n+=snprintf(b+n,sizeof b-n,"],[");int c=0;for(int k=0;k<128;k++)if(pl->E.lit[k])n+=snprintf(b+n,sizeof b-n,"%s%d",c++?",":"",k);int lv=(int)(pl->E.level*100);snprintf(b+n,sizeof b-n,"],%d.%02d,%d,%d)",lv/100,lv%100,pl->E.stepOut.load(),(int)(pl->E.envOut*1000));if(gui)gui_eval(gui,b);break;}
+ case'D':carry(m[1]);break;case'd':if(gui)gui_arm(gui,nullptr);break;case'k':pl->E.tryKick=true;break;
  case'b':if(sscanf(m+1,"%d",&i)==1&&i>=0&&(P_SAVED(i)||i==P_PLAY))pl->begin(i);break;
  case'e':if(sscanf(m+1,"%d",&i)==1&&i>=0&&(P_SAVED(i)||i==P_PLAY))pl->end(i);break;
  case's':{const char*sp=m+1;char*e;i=(int)strtol(sp,&e,10);long w=strtol(e,&e,10);f=(float)w;if(*e=='.'){float d=.1f;for(e++;*e>='0'&&*e<='9';e++,d*=.1f)f+=(*e-'0')*d;}if(P_SAVED(i)||i==P_PLAY)pl->edit(i,f);break;} // locale-proof
@@ -143,7 +164,7 @@ class Factory:public IPluginFactory2{public:
  tresult PLUGIN_API getFactoryInfo(PFactoryInfo*i)override{if(!i)return kInvalidArgument;*i=PFactoryInfo("Third Eye","","",PFactoryInfo::kUnicode);return kResultOk;}
  int32 PLUGIN_API countClasses()override{return 1;}
  tresult PLUGIN_API getClassInfo(int32 n,PClassInfo*i)override{if(n||!i)return kInvalidArgument;*i=PClassInfo(CID,PClassInfo::kManyInstances,kVstAudioEffectClass,"Third Eye");return kResultOk;}
- tresult PLUGIN_API getClassInfo2(int32 n,PClassInfo2*i)override{if(n||!i)return kInvalidArgument;*i=PClassInfo2(CID,PClassInfo::kManyInstances,kVstAudioEffectClass,"Third Eye",0,"Instrument|Synth","Third Eye","1.1.0",kVstVersionString);return kResultOk;}
+ tresult PLUGIN_API getClassInfo2(int32 n,PClassInfo2*i)override{if(n||!i)return kInvalidArgument;*i=PClassInfo2(CID,PClassInfo::kManyInstances,kVstAudioEffectClass,"Third Eye",0,"Instrument|Synth","Third Eye","1.2.0",kVstVersionString);return kResultOk;}
  tresult PLUGIN_API createInstance(FIDString c,FIDString i,void**o)override{*o=nullptr;if(!c||memcmp(c,CID,16))return kNoInterface;auto*p=new Plug;tresult r=p->queryInterface(*(const TUID*)i,o);p->release();return r;}
 };
 static Factory FAC;

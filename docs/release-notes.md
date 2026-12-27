@@ -1,1 +1,1 @@
-First public version: psytrance and acid bass with a 16-step sequencer, 31 ragas and scales, and a guide kick tuned to the root.
+Drag the bassline into your set as MIDI and the kick as a WAV. 12 new kicks next to the original Guide kick, and three new presets: Night forest, Warehouse and Hard raver.
