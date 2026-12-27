@@ -55,6 +55,6 @@ ok(clean,'dragged MIDI is one clean bar with no doubled notes');ok(worst>.95 and
 # kicks
 off=[(0,'p',24+i,96/295) for i in range(16)];same=True;pk=0;lo=9
 for k in range(13):
-    x=run(off+[(0,'p',40,k/12),(0,'p',14,1),(0,'n',29,.8)],2.2,150);b=[x[i*19200+60:i*19200+9000] for i in(2,3,4)];same&=max(abs(b[0]-y).max() for y in b)<(.02 if k!=6 else 2);pk=max(pk,abs(x).max());lo=min(lo,abs(x).max());same&=bool((x[:,0]==x[:,1]).all())
+    x=run(off+[(0,'p',40,k/12),(0,'p',14,1),(0,'n',29,.8)],2.2,150);b=[x[i*19200+60:i*19200+9000] for i in(2,3,4)];same&=max(abs(b[0]-y).max() for y in b)<.02;pk=max(pk,abs(x).max());lo=min(lo,abs(x).max());same&=bool((x[:,0]==x[:,1]).all())
 ok(same and pk<1 and lo>.3,f'all 13 kicks are mono, repeat exactly and stay under full scale, peaks {lo:.2f} to {pk:.2f}')
 print('all audio checks passed' if not bad else f'{len(bad)} failed');sys.exit(bool(bad))

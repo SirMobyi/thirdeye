@@ -25,6 +25,7 @@ jobs:
         run: |
           python3 -m venv venv && ./venv/bin/pip -q install numpy
           clang++ -std=c++17 -O2 -w -DRELEASE=1 -Ibuild/vst3sdk tests/host.cpp -o build/host
+          clang++ -std=c++17 -O2 -w -Isrc tests/check_export.cpp -o build/check_export
           ./venv/bin/python tests/check_audio.py build/host build/ThirdEye.vst3/Contents/MacOS/ThirdEye
       - name: Window check
         run: |
